@@ -1,0 +1,24 @@
+Troubleshooting Exercise Answers
+================================
+
+Failed Request Analyzed: DELETE /users/999 (Trace ID: f91792472e9d24efb081b120d3a050eb)
+
+1. Which operation failed?
+The delete user operation failed: `DELETE /users/999` (`operation=delete`, manual span `delete-user`), returning HTTP 404 Not Found.
+
+2. Where did it fail?
+It failed inside `UserService.deleteUser(Long id)` when `userRepository.findById(999)` queried the H2 database (`UserRepository.findById` -> `SELECT observabilitydb.users`) and found no user with ID 999. `UserService` threw `UserNotFoundException("User not found with id: 999")`, which `GlobalExceptionHandler.handleNotFound` mapped to HTTP 404.
+
+3. How is the error represented in the trace?
+In trace `f91792472e9d24efb081b120d3a050eb` (4.93ms total):
+- The automatic root span `DELETE /users/{id}` shows HTTP status `404` with an error indicator.
+- The manual child span `delete-user` (2.92ms, 59.3% of the trace) is highlighted in red with status `Error` because `UserService.deleteUser` caught the `UserNotFoundException` and called `span.recordException(ex)` and `span.setStatus(StatusCode.ERROR, ex.getMessage())`.
+
+4. Which log belongs to the trace?
+Both Loki log entries sharing `trace_id=f91792472e9d24efb081b120d3a050eb` belong to this trace:
+- `2026-12-18 16:02:59.890 INFO  Operation started: operation=delete user.id=999 trace_id=f91792472e9d24efb081b120d3a050eb span_id=30385395801645de`
+- `2026-12-18 16:02:59.893 ERROR Operation failed: operation=delete user.id=999 error=User not found with id: 999 trace_id=f91792472e9d24efb081b120d3a050eb span_id=44c7b0854edb3151`
+
+5. How is the failure reflected in the metrics?
+- Operation count (`users_operation_count_total` / `users.operation.count`): The time series `{operation="delete", status="error"}` incremented to `1`, separate from `{operation="delete", status="success"}` (`1`).
+- Operation duration (`users_operation_duration_milliseconds` / `users.operation.duration`): The failed delete recorded a duration of `2.89 ms` under `{operation="delete", status="error"}`.
